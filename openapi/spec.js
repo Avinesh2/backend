@@ -6,7 +6,8 @@ const noteSchema = {
         content: { type: "string" },
         created_at: { type: "string", format: "date-time" },
         updated_at: { type: "string", format: "date-time" },
-        pinned: { type: "boolean", description: "Custom feature: pinned notes appear first in GET /notes" },
+        pinned: { type: "boolean", description: "Custom feature: true when note is pinned; pinned notes are sorted first in GET /notes" },
+        deleted_at: { type: "string", format: "date-time", description: "Present only on notes in trash (GET /notes/trash)" },
     },
 };
 
@@ -21,7 +22,7 @@ export const openApiSpec = {
     info: {
         title: "Assignment Notes API",
         version: "1.0.0",
-        description: "REST API for user registration, authentication, and note management.",
+        description: "REST API for user registration, authentication, and note management. Custom features: Trash & Restore (soft delete, list trash, restore, permanent delete) and Pinned Notes (pin/unpin via PATCH /notes/{id}/pin; pinned notes appear first in GET /notes).",
     },
     servers: [
         { url: "/", description: "Current host" },
@@ -115,11 +116,12 @@ export const openApiSpec = {
         "/notes": {
             get: {
                 summary: "Get all notes for the authenticated user",
+                description: "Returns active (non-trashed) notes. Pinned notes appear first (custom feature).",
                 tags: ["Notes"],
                 security: [{ bearerAuth: [] }],
                 responses: {
                     "200": {
-                        description: "List of notes",
+                        description: "List of notes (pinned first, then by most recently updated)",
                         content: {
                             "application/json": {
                                 schema: {
@@ -156,6 +158,26 @@ export const openApiSpec = {
                         content: {
                             "application/json": {
                                 schema: noteSchema,
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        "/notes/trash": {
+            get: {
+                summary: "List trashed notes (custom feature: Trash & Restore)",
+                tags: ["Notes"],
+                security: [{ bearerAuth: [] }],
+                responses: {
+                    "200": {
+                        description: "Notes in trash, sorted by most recently deleted",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "array",
+                                    items: noteSchema,
+                                },
                             },
                         },
                     },
@@ -215,14 +237,58 @@ export const openApiSpec = {
                 },
             },
             delete: {
-                summary: "Delete a note",
+                summary: "Move a note to trash (custom feature: Trash & Restore)",
                 tags: ["Notes"],
                 security: [{ bearerAuth: [] }],
                 parameters: [
                     { name: "id", in: "path", required: true, schema: { type: "string" } },
                 ],
                 responses: {
-                    "204": { description: "Note deleted" },
+                    "204": { description: "Note moved to trash" },
+                },
+            },
+        },
+        "/notes/{id}/restore": {
+            post: {
+                summary: "Restore a note from trash (custom feature: Trash & Restore)",
+                tags: ["Notes"],
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: "id", in: "path", required: true, schema: { type: "string" } },
+                ],
+                responses: {
+                    "200": {
+                        description: "Note restored",
+                        content: {
+                            "application/json": {
+                                schema: {
+                                    type: "object",
+                                    properties: {
+                                        message: { type: "string", example: "Note restored successfully" },
+                                        id: { type: "string" },
+                                        title: { type: "string" },
+                                        content: { type: "string" },
+                                        created_at: { type: "string", format: "date-time" },
+                                        updated_at: { type: "string", format: "date-time" },
+                                        pinned: { type: "boolean" },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
+            },
+        },
+        "/notes/{id}/permanent": {
+            delete: {
+                summary: "Permanently delete a trashed note (custom feature: Trash & Restore)",
+                tags: ["Notes"],
+                security: [{ bearerAuth: [] }],
+                parameters: [
+                    { name: "id", in: "path", required: true, schema: { type: "string" } },
+                ],
+                responses: {
+                    "204": { description: "Note permanently deleted" },
                 },
             },
         },
@@ -267,7 +333,8 @@ export const openApiSpec = {
         },
         "/notes/{id}/pin": {
             patch: {
-                summary: "Pin or unpin a note (custom feature)",
+                summary: "Pin or unpin a note (custom feature: Pinned Notes)",
+                description: "Set pinned to true to keep the note at the top of GET /notes, or false to unpin.",
                 tags: ["Notes"],
                 security: [{ bearerAuth: [] }],
                 parameters: [

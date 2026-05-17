@@ -2,7 +2,9 @@ import { errorHandler } from "../utils/error.js";
 import Note from "../models/note.model.js";
 import User from "../models/user.model.js";
 import { formatNote } from "../utils/formatNote.js";
-import { canAccessNote, isNoteOwner } from "../utils/noteAccess.js";
+import { canAccessNote, isNoteOwner, isTrashed } from "../utils/noteAccess.js";
+
+const activeNoteFilter = { deletedAt: null };
 
 export const createNote = async (req, res, next) => {
     const { title, content } = req.body;
@@ -23,7 +25,7 @@ export const createNote = async (req, res, next) => {
 };
 
 export const updateNote = async (req, res, next) => {
-    const note = await Note.findById(req.params.id);
+    const note = await Note.findOne({ _id: req.params.id, ...activeNoteFilter });
     if (!note) {
         return next(errorHandler(404, "Note not found"));
     }
@@ -37,8 +39,8 @@ export const updateNote = async (req, res, next) => {
     }
 
     try {
-        note.title = title;
-        note.content = content;
+        if (title) note.title = title;
+        if (content) note.content = content;
         await note.save();
         res.status(200).json(formatNote(note));
     } catch (err) {
@@ -48,9 +50,23 @@ export const updateNote = async (req, res, next) => {
 
 export const getAllNotes = async (req, res, next) => {
     try {
-        const notes = await Note.find({ userId: String(req.user.id) })
-            .sort({ pinned: -1, updatedAt: -1 });
+        const notes = await Note.find({
+            userId: String(req.user.id),
+            ...activeNoteFilter,
+        }).sort({ pinned: -1, updatedAt: -1 });
         res.status(200).json(notes.map(formatNote));
+    } catch (err) {
+        return next(errorHandler(500, err.message));
+    }
+};
+
+export const getTrashNotes = async (req, res, next) => {
+    try {
+        const notes = await Note.find({
+            userId: String(req.user.id),
+            deletedAt: { $ne: null },
+        }).sort({ deletedAt: -1 });
+        res.status(200).json(notes.map((note) => formatNote(note, { includeDeletedAt: true })));
     } catch (err) {
         return next(errorHandler(500, err.message));
     }
@@ -58,7 +74,7 @@ export const getAllNotes = async (req, res, next) => {
 
 export const getNoteById = async (req, res, next) => {
     const note = await Note.findById(req.params.id);
-    if (!note) {
+    if (!note || isTrashed(note)) {
         return next(errorHandler(404, "Note not found"));
     }
     if (!canAccessNote(note, req.user.id)) {
@@ -68,15 +84,61 @@ export const getNoteById = async (req, res, next) => {
 };
 
 export const deleteNote = async (req, res, next) => {
-    const note = await Note.findById(req.params.id);
+    const note = await Note.findOne({ _id: req.params.id, ...activeNoteFilter });
     if (!note) {
         return next(errorHandler(404, "Note not found"));
     }
     if (!isNoteOwner(note, req.user.id)) {
         return next(errorHandler(403, "You can only delete your own notes"));
     }
-    await Note.findByIdAndDelete(req.params.id);
-    res.status(204).send();
+
+    try {
+        note.deletedAt = new Date();
+        await note.save();
+        res.status(204).send();
+    } catch (err) {
+        return next(errorHandler(500, err.message));
+    }
+};
+
+export const restoreNote = async (req, res, next) => {
+    const note = await Note.findOne({
+        _id: req.params.id,
+        userId: String(req.user.id),
+        deletedAt: { $ne: null },
+    });
+    if (!note) {
+        return next(errorHandler(404, "Note not found in trash"));
+    }
+
+    try {
+        note.deletedAt = null;
+        await note.save();
+        res.status(200).json({
+            message: "Note restored successfully",
+            ...formatNote(note),
+        });
+    } catch (err) {
+        return next(errorHandler(500, err.message));
+    }
+};
+
+export const permanentlyDeleteNote = async (req, res, next) => {
+    const note = await Note.findOne({
+        _id: req.params.id,
+        userId: String(req.user.id),
+        deletedAt: { $ne: null },
+    });
+    if (!note) {
+        return next(errorHandler(404, "Note not found in trash"));
+    }
+
+    try {
+        await Note.findByIdAndDelete(req.params.id);
+        res.status(204).send();
+    } catch (err) {
+        return next(errorHandler(500, err.message));
+    }
 };
 
 export const shareNote = async (req, res, next) => {
@@ -85,7 +147,7 @@ export const shareNote = async (req, res, next) => {
         return next(errorHandler(400, "share_with_email is required"));
     }
 
-    const note = await Note.findById(req.params.id);
+    const note = await Note.findOne({ _id: req.params.id, ...activeNoteFilter });
     if (!note) {
         return next(errorHandler(404, "Note not found"));
     }
@@ -118,7 +180,7 @@ export const shareNote = async (req, res, next) => {
 };
 
 export const togglePin = async (req, res, next) => {
-    const note = await Note.findById(req.params.id);
+    const note = await Note.findOne({ _id: req.params.id, ...activeNoteFilter });
     if (!note) {
         return next(errorHandler(404, "Note not found"));
     }

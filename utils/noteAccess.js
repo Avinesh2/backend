@@ -6,3 +6,5 @@ export const isNoteSharedWith = (note, userId) =>
 
 export const canAccessNote = (note, userId) =>
     isNoteOwner(note, userId) || isNoteSharedWith(note, userId);
+
+export const isTrashed = (note) => note.deletedAt != null;

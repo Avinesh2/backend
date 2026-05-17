@@ -4,8 +4,11 @@ import {
     createNote,
     updateNote,
     getAllNotes,
+    getTrashNotes,
     getNoteById,
     deleteNote,
+    restoreNote,
+    permanentlyDeleteNote,
     shareNote,
     togglePin,
 } from "../controller/note.controller.js";
@@ -16,6 +19,9 @@ router.use(verifyToken);
 
 router.post("/", createNote);
 router.get("/", getAllNotes);
+router.get("/trash", getTrashNotes);
+router.post("/:id/restore", restoreNote);
+router.delete("/:id/permanent", permanentlyDeleteNote);
 router.post("/:id/share", shareNote);
 router.patch("/:id/pin", togglePin);
 router.get("/:id", getNoteById);
